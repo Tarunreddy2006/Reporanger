@@ -1,6 +1,6 @@
 # 🤖 Repo-Ranger: Enterprise Technical Debt Agent
 
-![Status](https://img.shields.io/badge/Status-Production%20Ready-success) ![Track](https://img.shields.io/badge/Track-Enterprise%20Agents-blue) ![Docker](https://img.shields.io/badge/Deployment-Docker-blue) ![Powered By](https://img.shields.io/badge/Powered%20By-Gemini%201.5%20Pro-orange)
+![Status](https://img.shields.io/badge/Status-Production%20Ready-success) ![Track](https://img.shields.io/badge/Track-Enterprise%20Agents-blue) ![Docker](https://img.shields.io/badge/Deployment-Docker-blue) ![Powered By](https://img.shields.io/badge/Powered%20By-Gemini%202.5%20Pro-orange)
 
 **Repo-Ranger** is an autonomous multi-agent system designed to eliminate technical debt in enterprise software. Unlike simple chat assistants, Repo-Ranger ingests entire repositories, diagnoses architectural issues, and **autonomously writes refactored code** directly to the file system.
 
