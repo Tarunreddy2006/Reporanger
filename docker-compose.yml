@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: reporanger-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reporanger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reporanger}
+      POSTGRES_DB: ${POSTGRES_DB:-reporanger}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-reporanger} -d ${POSTGRES_DB:-reporanger}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reporanger-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-reporanger}:${POSTGRES_PASSWORD:-reporanger}@postgres:5432/${POSTGRES_DB:-reporanger}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./ai_agents:/app/ai_agents
+
+volumes:
+  postgres_data:

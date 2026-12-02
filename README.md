@@ -1,82 +1,125 @@
-# 🤖 Repo-Ranger: Enterprise Technical Debt Agent
+# Repo-Ranger
 
-![Status](https://img.shields.io/badge/Status-Production%20Ready-success) ![Track](https://img.shields.io/badge/Track-Enterprise%20Agents-blue) ![Docker](https://img.shields.io/badge/Deployment-Docker-blue) ![Powered By](https://img.shields.io/badge/Powered%20By-Gemini%202.5%20Pro-orange)
-
-**Repo-Ranger** is an autonomous multi-agent system designed to eliminate technical debt in enterprise software. Unlike simple chat assistants, Repo-Ranger ingests entire repositories, diagnoses architectural issues, and **autonomously writes refactored code** directly to the file system.
+Point Repo-Ranger at a GitHub repository or local folder and it indexes the codebase into PostgreSQL, scores technical debt using Python AST analysis, and runs a LangGraph multi-agent loop to refactor and verify messy files with a live code diff.
 
 ---
 
-## 📺 Project Demo
-[![Watch the Demo](https://img.youtube.com/vi/PASTE_YOUR_YOUTUBE_LINK_HERE/0.jpg)](https://youtu.be/VLJZkNAol-A).
+## Demo
 
-*(Click the image above to watch the walkthrough)*
+[![Watch the Demo](https://img.youtube.com/vi/PASTE_YOUR_YOUTUBE_LINK_HERE/0.jpg)](https://youtu.be/VLJZkNAol-A)
 
----
-
-## 🚀 The Problem
-Modern engineering teams spend up to **40% of their time** on maintenance and technical debt.
-* **Context Switching:** Developers waste hours understanding legacy codebases before they can fix them.
-* **Manual Refactoring:** Fixing linting errors, adding docstrings, and updating deprecated patterns is repetitive and slow.
-* **Siloed Tools:** Chatbots don't know the full codebase; Linters find errors but don't fix them.
-
-## 💡 The Solution
-Repo-Ranger Pro automates the "Identify -> Plan -> Fix" loop:
-1.  **Ingests** full repositories using Gemini's **2M token context window**.
-2.  **Analyzes** structural weaknesses using a reasoning model (**Analyst Agent**).
-3.  **Refactors** code autonomously using a tool-equipped **Developer Agent**.
-4.  **Persists** context across sessions using a robust multi-thread memory system.
+*(Click to watch the walkthrough)*
 
 ---
 
-## ⚙️ Technical Architecture
+## What It Does
 
-This project demonstrates the **"Rule of 3"** core agentic concepts required for the Capstone:
+Most coding assistants forget everything as soon as you restart the server or lose context on larger repos. Repo-Ranger keeps the entire workspace state in PostgreSQL and splits analysis, refactoring, and review into separate steps:
 
-### 1. 🤖 Multi-Agent System (Sequential)
-* **Analyst Agent (Gemini 2.5 Flash):** Scans the ingested codebase and produces a Markdown-formatted architectural audit, identifying the most critical file to fix.
-* **Developer Agent (Gemini 2.5 Pro):** Receives the audit plan and executes specific code changes to resolve the issues.
-
-### 2. 🛠️ Custom Tools (Function Calling)
-* The agents are not just text generators. The Developer Agent uses a custom `save_code_tool` (defined in Python) to physically write the refactored files to the disk, enabling a true "Human-in-the-loop" workflow where the user can download the result.
-
-### 3. 🧠 Advanced Memory & State Management
-* **Session Persistence:** Implements a dual-layer memory system. The Backend (FastAPI) stores history in RAM, while the Frontend uses LocalStorage to persist the Session ID. This ensures chat history and analysis context survives page reloads.
-* **Context Injection:** Solves "LLM Amnesia" by injecting the analysis state into the system prompt of every new chat turn.
-
-### 4. 🐳 Enterprise Deployment (Bonus)
-* **Dockerized:** The application is fully containerized, ensuring it runs reliably on Linux/Windows.
-* **Security:** Includes input validation to prevent command injection and isolates file operations within the container.
+1. **Ingest & AST Scoring** — Clones a public GitHub repo (shallow clone, cleaned up right after) or reads a local directory. Computes cyclomatic branch complexity, docstring coverage, bare `except:` blocks, and a `0–100` debt score per file before calling any LLM.
+2. **PostgreSQL Context & Search** — Stores repository snapshots, file metrics, and overlapping code chunks in PostgreSQL with a `tsvector` GIN full-text search index, plus execution traces and chat history.
+3. **LangGraph Multi-Agent Loop** — Runs three focused steps:
+   - **Analyst:** Reads static metrics + code context and picks the highest-priority file to clean up along with a structured list of issues.
+   - **Developer:** Refactors that file and writes the output safely to disk + DB.
+   - **Reviewer:** Runs deterministic syntax verification (`ast.parse` / JSON check) and reviews the changes. If syntax or quality fails, it loops back to the Developer with feedback to fix it automatically.
+4. **Live Diff & Context Chat** — Streams progress to the UI over Server-Sent Events (SSE), renders a color-coded unified diff, and lets you chat about the codebase using retrieved PostgreSQL chunks.
 
 ---
 
-## 📸 Screenshots
+## Architecture
 
-### 1. The Dashboard (Multi-Chat & Analysis)
-*The Analyst Agent diagnosing architectural issues while the Sidebar manages session history.*
-![Dashboard](<img width="1901" height="964" alt="Screenshot 2025-11-28 182658" src="https://github.com/user-attachments/assets/aa0778f2-c911-4493-b4c4-f793fc3c9a28" />
-)
-
-### 2. Autonomous Refactoring (Success State)
-*The Developer Agent successfully rewriting the code and providing a download link.*
-![Success](<img width="1892" height="936" alt="Screenshot 2025-11-28 183345" src="https://github.com/user-attachments/assets/0d4d430b-12b1-428f-89e9-3f6c6de3ee28" />
-)
-
-### 3. Docker Deployment Proof
-*Terminal logs showing the application successfully building and running inside a Linux container.*
-![Terminal](<img width="1562" height="380" alt="Screenshot 2025-11-28 204648" src="https://github.com/user-attachments/assets/5cb9d35c-f0a8-4492-9398-51ae1d3b0bf4" />
-)
+```mermaid
+flowchart LR
+    UI["Web UI (SSE + Diff Viewer)"] --> API["FastAPI Backend"]
+    API --> Ingest["Git Cloner & AST Analyzer"]
+    Ingest --> DB[("PostgreSQL (Context, GIN FTS, Traces)")]
+    API --> Graph["LangGraph Workflow"]
+    Graph --> Analyst["Analyst Agent"]
+    Analyst --> Dev["Developer Agent"]
+    Dev --> Rev["Reviewer Agent (AST + LLM)"]
+    Rev -- "Fix needed" --> Dev
+    Rev -- "Approved" --> Diff["Unified Diff & Artifact"]
+    Diff --> DB
+    API --> Chat["Context Chat (DB FTS)"]
+    Chat --> DB
+```
 
 ---
 
-## 🛠️ Installation & Usage
+## Tech Stack
 
-### Option 1: Run with Docker (Recommended)
-This ensures the environment is exactly as intended.
+- **Backend:** FastAPI, Uvicorn, Pydantic v2, Server-Sent Events (SSE)
+- **Agents & LLMs:** LangGraph, OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free` with fallback model support) and Google Gemini (`google-genai`)
+- **Database:** PostgreSQL 16, SQLAlchemy 2.0, Alembic migrations, `JSONB` & GIN full-text search
+- **Code Analysis:** Python `ast` static analyzer, `difflib` unified diff generator
+- **Frontend:** Vanilla JS, Tailwind CSS, Marked.js
+- **Tests & Ops:** Pytest, Docker, Docker Compose
+
+---
+
+## Getting Started
+
+### Option 1: Docker Compose (App + PostgreSQL)
+
+1. Copy `.env.example` to `.env` and add your OpenRouter or Gemini API key:
+   ```bash
+   cp .env.example .env
+   ```
+2. Start PostgreSQL and Repo-Ranger (Alembic migrations run on container startup):
+   ```bash
+   docker compose up --build
+   ```
+3. Open `http://localhost:8000`.
+
+### Option 2: Run Locally
+
+Make sure you have Python 3.11+ and a running PostgreSQL database, then:
 
 ```bash
-# 1. Build the image
-docker build -t repo-ranger .
+pip install -r requirements.txt
+cp .env.example .env
+# Edit .env with your API_KEY, LLM_MODEL, and DATABASE_URL
+alembic upgrade head
+python main.py
+```
 
-# 2. Run the container
-# Replace YOUR_API_KEY with your actual Google Gemini API Key
-docker run -p 8000:8000 -e GEMINI_API_KEY="YOUR_API_KEY" repo-ranger
+### Run Tests
+
+```bash
+pytest
+```
+
+---
+
+## Project Layout
+
+```text
+Reporanger/
+├── main.py                  # Uvicorn entrypoint
+├── alembic/                 # Database migrations + GIN FTS index setup
+├── app/
+│   ├── main.py              # FastAPI app factory & lifespan
+│   ├── core/                # Settings (.env), logging, URL & path validation
+│   ├── db/                  # SQLAlchemy models & ContextRepository queries
+│   ├── schemas/             # API & structured agent output schemas
+│   ├── services/            # Git clone, AST static analyzer, chunker, diffing
+│   ├── agents/              # OpenRouter/Gemini client, LangGraph pipeline, chat
+│   └── api/                 # REST + SSE endpoints & per-session execution lock
+├── templates/ & static/     # Dashboard HTML, CSS, and JS
+├── tests/                   # Unit & FastAPI integration tests
+├── Dockerfile
+└── docker-compose.yml
+```
+
+---
+
+## Screenshots
+
+### Dashboard & Debt Audit
+![Dashboard](https://github.com/user-attachments/assets/aa0778f2-c911-4493-b4c4-f793fc3c9a28)
+
+### Autonomous Refactoring
+![Success](https://github.com/user-attachments/assets/0d4d430b-12b1-428f-89e9-3f6c6de3ee28)
+
+### Docker Deployment
+![Terminal](https://github.com/user-attachments/assets/5cb9d35c-f0a8-4492-9398-51ae1d3b0bf4)

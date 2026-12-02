@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ app_name }} — Autonomous Technical Debt Engine</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+    <link href="/static/css/app.css" rel="stylesheet">
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased h-screen flex overflow-hidden">
+
+    <!-- Sidebar: PostgreSQL Session Store -->
+    <aside class="w-72 bg-slate-950 border-r border-slate-800/80 flex flex-col flex-shrink-0">
+        <div class="p-4 border-b border-slate-800/80 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
+                    <i class="fa-solid fa-robot text-sm text-white"></i>
+                </div>
+                <div>
+                    <div class="font-bold text-sm tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-emerald-400">
+                        Repo-Ranger Pro
+                    </div>
+                    <div id="modelSubtitle" class="text-[10px] text-slate-500 truncate max-w-[180px]">v{{ version }} · LangGraph</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-3">
+            <button id="newSessionBtn" onclick="createNewSession()" class="w-full bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium py-2.5 px-3 rounded-lg transition flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20 disabled:opacity-50 disabled:cursor-not-allowed">
+                <i class="fa-solid fa-plus text-xs"></i> New Audit Session
+            </button>
+        </div>
+
+        <div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Persisted Sessions
+        </div>
+        <div class="flex-1 overflow-y-auto px-2 space-y-1" id="sessionList"></div>
+
+        <div class="p-3 border-t border-slate-800/80 bg-slate-900/40 flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2" id="dbHealthIndicator">
+                <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+                <span class="text-slate-400">Checking DB...</span>
+            </div>
+            <button id="clearAllBtn" onclick="clearAllSessions()" title="Clear all sessions" class="text-slate-500 hover:text-rose-400 transition p-1 disabled:opacity-50 disabled:cursor-not-allowed">
+                <i class="fa-solid fa-trash-can"></i>
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Content Shell -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+        <!-- Top Header & Live Pipeline Stepper -->
+        <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+                <h1 class="font-semibold text-base text-slate-100 truncate" id="headerTitle">New Session</h1>
+                <span id="statusBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 uppercase tracking-wide">
+                    idle
+                </span>
+            </div>
+
+            <!-- 4-Stage LangGraph Pipeline Stepper -->
+            <div class="flex items-center gap-2 text-xs" id="pipelineStepper">
+                <div class="step-pill" data-stage="ingestor">
+                    <i class="fa-solid fa-database"></i> <span>1. Ingest & AST</span>
+                </div>
+                <i class="fa-solid fa-chevron-right text-[10px] text-slate-600"></i>
+                <div class="step-pill" data-stage="analyst">
+                    <i class="fa-solid fa-magnifying-glass-chart"></i> <span>2. Analyst</span>
+                </div>
+                <i class="fa-solid fa-chevron-right text-[10px] text-slate-600"></i>
+                <div class="step-pill" data-stage="developer">
+                    <i class="fa-solid fa-code"></i> <span>3. Developer</span>
+                </div>
+                <i class="fa-solid fa-chevron-right text-[10px] text-slate-600"></i>
+                <div class="step-pill" data-stage="reviewer">
+                    <i class="fa-solid fa-shield-check"></i> <span>4. Reviewer</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dual Pane Workspace -->
+        <div class="flex-1 flex overflow-hidden">
+
+            <!-- Left Pane: Ingestion + Multi-Tab Inspection -->
+            <section class="w-[56%] border-r border-slate-800/80 bg-slate-900/30 flex flex-col min-w-[420px]">
+
+                <!-- Repository Input Bar -->
+                <div class="p-4 border-b border-slate-800/80 bg-slate-900/50 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <label for="repoPath" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                            Target Repository (GitHub URL or Local Path)
+                        </label>
+                        <span id="repoMetaText" class="text-[11px] text-slate-500 font-mono"></span>
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="text" id="repoPath" placeholder="https://github.com/owner/repository or /path/to/repo"
+                            class="flex-1 bg-slate-950 border border-slate-700/80 rounded-lg px-3.5 py-2 text-sm text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none placeholder-slate-600 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <button id="runPipelineBtn" onclick="runFullPipelineStream()"
+                            class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition flex items-center gap-2 shadow-lg shadow-emerald-600/20 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
+                            <i class="fa-solid fa-play"></i> Run Pipeline
+                        </button>
+                        <button id="ingestOnlyBtn" onclick="ingestOnly()" title="Index repository into PostgreSQL without running LLM agents"
+                            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium px-3 py-2 rounded-lg transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
+                            Ingest Only
+                        </button>
+                    </div>
+                    <div id="liveStreamLog" class="hidden text-xs font-mono text-blue-300 bg-blue-950/40 border border-blue-800/40 rounded-md px-3 py-1.5 flex items-center gap-2">
+                        <i class="fa-solid fa-circle-notch fa-spin"></i>
+                        <span id="liveStreamMessage">Starting pipeline...</span>
+                    </div>
+                </div>
+
+                <!-- Tab Navigation -->
+                <div class="flex border-b border-slate-800/80 bg-slate-900/40 px-4 gap-2 text-xs font-medium">
+                    <button class="tab-btn active" data-tab="audit" onclick="switchTab('audit')">
+                        <i class="fa-solid fa-chart-line mr-1.5"></i>Audit & AST Metrics
+                    </button>
+                    <button class="tab-btn" data-tab="diff" onclick="switchTab('diff')">
+                        <i class="fa-solid fa-code-compare mr-1.5"></i>Code Diff & Artifacts
+                    </button>
+                    <button class="tab-btn" data-tab="traces" onclick="switchTab('traces')">
+                        <i class="fa-solid fa-microchip mr-1.5"></i>Agent Traces & DB Search
+                    </button>
+                </div>
+
+                <!-- Tab Panels -->
+                <div class="flex-1 overflow-y-auto p-4 space-y-5">
+
+                    <!-- TAB 1: Audit & AST Metrics -->
+                    <div id="tab-audit" class="tab-panel space-y-5">
+                        <!-- KPI Grid -->
+                        <div class="grid grid-cols-4 gap-3" id="kpiGrid">
+                            <div class="kpi-card">
+                                <span class="kpi-label">Health Score</span>
+                                <span class="kpi-value text-emerald-400" id="kpiHealth">--</span>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Files Indexed</span>
+                                <span class="kpi-value text-blue-400" id="kpiFiles">--</span>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Total Lines</span>
+                                <span class="kpi-value text-slate-200" id="kpiLines">--</span>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Avg Debt</span>
+                                <span class="kpi-value text-amber-400" id="kpiDebt">--</span>
+                            </div>
+                        </div>
+
+                        <!-- Deterministic AST Leaderboard -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl overflow-hidden">
+                            <div class="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                                <span class="text-xs font-semibold text-slate-300">
+                                    <i class="fa-solid fa-ranking-star text-amber-400 mr-1.5"></i>Static AST Debt Leaderboard
+                                </span>
+                                <span class="text-[11px] text-slate-500">Click Refactor to target any file</span>
+                            </div>
+                            <div class="max-h-56 overflow-y-auto">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-slate-950/60 text-slate-400 sticky top-0">
+                                        <tr>
+                                            <th class="py-2 px-3">File</th>
+                                            <th class="py-2 px-2">Lang</th>
+                                            <th class="py-2 px-2 text-right">LOC</th>
+                                            <th class="py-2 px-2 text-right">Cmplx</th>
+                                            <th class="py-2 px-2 text-right">Doc%</th>
+                                            <th class="py-2 px-2 text-right">Debt</th>
+                                            <th class="py-2 px-3 text-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="fileMetricsBody" class="divide-y divide-slate-800/60 text-slate-300">
+                                        <tr><td colspan="7" class="py-6 text-center text-slate-500">Ingest a repository to inspect AST metrics.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Analyst Report -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold uppercase tracking-wider text-purple-400">
+                                    <i class="fa-solid fa-magnifying-glass mr-1.5"></i>Analyst Agent Audit
+                                </span>
+                                <button id="reRunAnalystBtn" onclick="runAnalyzeOnly()" class="text-[11px] text-purple-300 hover:text-purple-200 bg-purple-950/50 border border-purple-700/40 px-2.5 py-1 rounded disabled:opacity-40 disabled:cursor-not-allowed">
+                                    Re-Run Analyst
+                                </button>
+                            </div>
+                            <div id="analystOutput" class="prose prose-invert max-w-none text-xs leading-relaxed text-slate-300">
+                                Waiting for repository analysis...
+                            </div>
+                            <div id="issuesContainer" class="space-y-2 pt-2"></div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 2: Code Diff & Artifacts -->
+                    <div id="tab-diff" class="tab-panel hidden space-y-4">
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                            <div class="space-y-1">
+                                <div class="flex items-center gap-2">
+                                    <select id="artifactVersionSelect" onchange="renderSelectedArtifact()"
+                                        class="bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1 text-xs text-slate-200">
+                                        <option value="">No artifacts yet</option>
+                                    </select>
+                                    <span id="reviewBadge" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                                        Pending
+                                    </span>
+                                </div>
+                                <div id="artifactNotes" class="text-xs text-slate-400">Run pipeline to generate refactored code & unified diff.</div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span id="diffStatsBadge" class="text-xs font-mono text-slate-400"></span>
+                                <a id="downloadBtn" href="#"
+                                    class="hidden bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                                    <i class="fa-solid fa-download"></i> Download
+                                </a>
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden">
+                            <div class="px-4 py-2 bg-slate-900/80 border-b border-slate-800 text-xs font-mono text-slate-400" id="diffFilenameHeader">
+                                unified_diff.patch
+                            </div>
+                            <pre id="diffViewer" class="p-3 text-xs font-mono overflow-x-auto leading-5 text-slate-400">No diff generated yet.</pre>
+                        </div>
+                    </div>
+
+                    <!-- TAB 3: Agent Traces & DB FTS Search -->
+                    <div id="tab-traces" class="tab-panel hidden space-y-5">
+                        <!-- PostgreSQL FTS Chunk Search -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                            <div class="text-xs font-bold uppercase tracking-wider text-blue-400">
+                                <i class="fa-solid fa-magnifying-glass-plus mr-1.5"></i>PostgreSQL Code Context Search (FTS)
+                            </div>
+                            <div class="flex gap-2">
+                                <input type="text" id="ftsQueryInput" placeholder="Search indexed functions, classes, or keywords in DB..."
+                                    onkeypress="if(event.key==='Enter') searchDbChunks()"
+                                    class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 outline-none focus:ring-1 focus:ring-blue-500">
+                                <button onclick="searchDbChunks()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg">
+                                    Search DB
+                                </button>
+                            </div>
+                            <div id="ftsResults" class="space-y-2 max-h-64 overflow-y-auto text-xs"></div>
+                        </div>
+
+                        <!-- LangGraph Telemetry Traces -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl overflow-hidden">
+                            <div class="px-4 py-2.5 border-b border-slate-800 text-xs font-semibold text-slate-300">
+                                <i class="fa-solid fa-diagram-project text-emerald-400 mr-1.5"></i>LangGraph Agent Execution Telemetry
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-slate-950/60 text-slate-400">
+                                        <tr>
+                                            <th class="py-2 px-3">Agent</th>
+                                            <th class="py-2 px-2">Step</th>
+                                            <th class="py-2 px-2">Status</th>
+                                            <th class="py-2 px-2">Model</th>
+                                            <th class="py-2 px-2 text-right">Tokens</th>
+                                            <th class="py-2 px-2 text-right">Latency</th>
+                                            <th class="py-2 px-3">Summary</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tracesBody" class="divide-y divide-slate-800/60 text-slate-300">
+                                        <tr><td colspan="7" class="py-6 text-center text-slate-500">No agent traces recorded yet.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- Right Pane: Context-Aware RAG Chat -->
+            <section class="flex-1 bg-slate-950 flex flex-col relative min-w-[320px]">
+                <div class="px-5 py-3 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/30">
+                    <span class="text-xs font-semibold text-slate-300">
+                        <i class="fa-solid fa-comments text-blue-400 mr-1.5"></i>Context-Aware Assistant (DB Memory + FTS RAG)
+                    </span>
+                    <span class="text-[11px] text-slate-500">Persisted in PostgreSQL</span>
+                </div>
+
+                <div id="chatHistory" class="flex-1 overflow-y-auto p-5 space-y-4"></div>
+
+                <div id="chatLock" class="hidden absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center z-20">
+                    <i class="fa-solid fa-gears fa-spin text-3xl text-blue-400 mb-3"></i>
+                    <p class="text-slate-300 text-sm font-medium" id="chatLockMessage">Multi-agent pipeline running...</p>
+                </div>
+
+                <div class="p-4 bg-slate-950 border-t border-slate-800/80">
+                    <div class="relative">
+                        <input type="text" id="chatInput" placeholder="Ask about architecture, debt hotspots, diffs, or request a targeted refactor..."
+                            onkeypress="if(event.key==='Enter') sendChat()"
+                            class="w-full bg-slate-900 border border-slate-700/80 rounded-xl pl-4 pr-12 py-3.5 text-sm text-slate-100 focus:ring-2 focus:ring-blue-600 outline-none shadow-lg transition placeholder-slate-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <button id="sendChatBtn" onclick="sendChat()" class="absolute right-2.5 top-2.5 bg-blue-600 hover:bg-blue-500 w-9 h-9 rounded-lg flex items-center justify-center text-white shadow transition disabled:opacity-50 disabled:cursor-not-allowed">
+                            <i class="fa-solid fa-paper-plane text-xs"></i>
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

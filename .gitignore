@@ -1,16 +1,24 @@
-# Ignore Virtual Environment (The cause of your fatal error)
+# Virtual environments & secrets
 venv/
+.venv/
 env/
 *.env
 .env
 
-# Ignore Python cache
+# Python & test caches
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
 
-# Ignore the Agent's downloaded repos (The cause of your warnings)
+# Runtime ingestion, output artifacts & database files
 cloned_repo*/
 repo_context*.txt
+data/
+ai_agents/*
+!ai_agents/zenorc.py
+*.db
+*.sqlite3
 
-# Ignore Docker/System files
+# OS files
 .DS_Store
